@@ -1,0 +1,14 @@
+[Unit]
+Description=Scruple Fleet Monitor dashboard
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/scruple-monitor
+ExecStart=/usr/bin/python3 %h/scruple-monitor/dashboard.py --config %h/.config/scruple-monitor/config.json
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

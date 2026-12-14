@@ -1,0 +1,10 @@
+{
+  "dashboard_url": "http://192.168.1.10:4096",
+  "token": "REPLACE_WITH_THE_SAME_TOKEN_AS_THE_DASHBOARD",
+  "hostname": "miner-pc-1",
+  "display_name": "miner-pc-1",
+  "report_interval": 10,
+  "journal_units": [],
+  "log_files": [],
+  "stats_file": ""
+}

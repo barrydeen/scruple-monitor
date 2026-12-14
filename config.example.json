@@ -1,0 +1,22 @@
+{
+  "bind": "0.0.0.0",
+  "port": 4096,
+  "db_path": "~/.local/share/scruple-monitor/monitor.db",
+  "agent_token": "REPLACE_WITH_A_LONG_RANDOM_TOKEN",
+  "ui_token": "",
+  "poll_interval": 15,
+  "offline_after_secs": 45,
+  "stale_log_after_secs": 120,
+  "high_temp_c": 90,
+  "rejected_warn_pct": 2.0,
+  "retention_days": 30,
+  "verify_tls": true,
+  "pool_targets": [
+    {
+      "label": "my pool account",
+      "pool_url": "https://scruple.eu",
+      "address": "xsl1...your-payout-address..."
+    }
+  ],
+  "nodes": []
+}

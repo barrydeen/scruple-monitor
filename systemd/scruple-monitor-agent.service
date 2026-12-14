@@ -1,0 +1,13 @@
+[Unit]
+Description=Scruple Fleet Monitor agent
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 %h/.local/bin/scruple-monitor-agent --config %h/.config/scruple-monitor/agent.json
+Restart=always
+RestartSec=10
+
+[Install]
+WantedBy=default.target

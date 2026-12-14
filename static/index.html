@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Scruple Fleet Monitor</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="glyph">℈</span> SCRUPLE <span class="sub">FLEET MONITOR</span></div>
+    <div class="spacer"></div>
+    <div class="conn"><span id="conn-dot" class="dot"></span><span id="conn-text">connecting…</span></div>
+    <button id="refresh-btn" title="Refresh now">Refresh</button>
+  </header>
+
+  <main>
+    <div id="alert-banner" class="alert-banner"></div>
+
+    <section class="grid summary">
+      <div class="card accent"><div class="label">Fleet hashrate</div><div class="value" id="s-hashrate">—</div><div class="sub" id="s-hashrate-sub">across live miners</div></div>
+      <div class="card"><div class="label">Active miners</div><div class="value" id="s-active">—</div><div class="sub" id="s-active-sub">hosts reporting</div></div>
+      <div class="card"><div class="label">Blocks found</div><div class="value" id="s-blocks">—</div><div class="sub" id="s-blocks-sub">fleet lifetime</div></div>
+      <div class="card"><div class="label">Best difficulty</div><div class="value" id="s-best">—</div><div class="sub">highest observed</div></div>
+      <div class="card"><div class="label">Pool account blocks</div><div class="value" id="s-pool-blocks">—</div><div class="sub">payout address total</div></div>
+      <div class="card" id="alerts-card"><div class="label">Alerts</div><div class="value" id="s-alerts">—</div><div class="sub">needs attention</div></div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Miner fleet</h2>
+        <span class="hint" id="fleet-hint"></span>
+        <span class="spacer"></span>
+        <span class="hint" id="last-update"></span>
+      </div>
+      <div class="panel-body" style="padding:0">
+        <table>
+          <thead>
+            <tr>
+              <th>Host</th>
+              <th>Status</th>
+              <th class="right">Hashrate</th>
+              <th class="right">Best diff</th>
+              <th class="right">Blocks</th>
+              <th class="right">Shares</th>
+              <th>Last share/log</th>
+              <th>Mode</th>
+              <th>Uptime</th>
+              <th class="right hide-sm">CPU</th>
+              <th class="right hide-sm">Temp</th>
+              <th>Trend</th>
+            </tr>
+          </thead>
+          <tbody id="fleet-body"></tbody>
+        </table>
+        <div id="fleet-empty" class="empty">No miner hosts have reported yet. Start the agent on a miner PC.</div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <div class="panel-head">
+        <h2>Fleet hashrate · 24h</h2>
+        <span class="hint">aggregate reported H/s, 5-minute buckets</span>
+        <span class="spacer"></span>
+        <span class="hint" id="chart-range"></span>
+      </div>
+      <div class="panel-body">
+        <div class="chart-wrap"><canvas id="hashrate-chart"></canvas></div>
+        <div class="chart-legend"><span><span class="legend-swatch" style="background:#8fd3a8"></span>Fleet H/s</span><span id="chart-peak" class="muted"></span></div>
+      </div>
+    </section>
+
+    <div class="two-col">
+      <section class="panel">
+        <div class="panel-head"><h2>Pool</h2><span class="hint">scruple-pool REST telemetry</span></div>
+        <div class="panel-body" id="pool-body"><div class="empty">No pool targets configured.</div></div>
+      </section>
+      <section class="panel">
+        <div class="panel-head"><h2>Nodes</h2><span class="hint">JSON-RPC health</span></div>
+        <div class="panel-body" id="node-body"><div class="empty">No nodes configured.</div></div>
+      </section>
+    </div>
+
+    <section class="panel">
+      <div class="panel-head"><h2>Events</h2><span class="hint">fleet state changes, blocks and records</span></div>
+      <div class="panel-body events" id="event-body"><div class="empty">No events yet.</div></div>
+    </section>
+  </main>
+
+  <footer>Scruple Fleet Monitor <span id="version"></span> · data stays on your LAN</footer>
+  <script src="/app.js"></script>
+</body>
+</html>
