@@ -128,12 +128,94 @@ Unique worker names make the fleet much easier to read.
 
 ---
 
+## Optional: dedicated Proxmox LXC
+
+For a monitor that stays up independently of a desktop, run it in a dedicated
+unprivileged LXC on a Proxmox host. A small Ubuntu 24.04 container with 2 vCPU,
+2 GB RAM and 6 GB disk is enough. Give it a static LAN address and allow TCP
+4096.
+
+On the Proxmox host:
+
+```bash
+pct create 311 local:vztmpl/ubuntu-24.04-standard_24.04-2_amd64.tar.zst \
+  --hostname scruple-monitor \
+  --cores 2 --memory 2048 --swap 512 \
+  --rootfs local-lvm:6 \
+  --net0 name=eth0,bridge=vmbr0,ip=192.168.1.20/24,gw=192.168.1.1,type=veth \
+  --nameserver 1.1.1.1 --unprivileged 1 --features nesting=1 --start 1
+
+pct exec 311 -- bash -lc 'apt-get update && apt-get install -y python3 git curl ca-certificates'
+pct exec 311 -- git clone https://github.com/barrydeen/scruple-monitor.git /opt/scruple-monitor
+```
+
+Create `/etc/scruple-monitor/config.json` (mode 0600) and a system service:
+
+```ini
+[Unit]
+Description=Scruple Fleet Monitor dashboard
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/scruple-monitor
+ExecStart=/usr/bin/python3 /opt/scruple-monitor/dashboard.py --config /etc/scruple-monitor/config.json
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+```
+
+```bash
+systemctl daemon-reload
+systemctl enable --now scruple-monitor-dashboard.service
+```
+
+The dashboard is then at `http://192.168.1.20:4096/`.
+
+### Shared solo-mining node
+
+You can run one Scruple full node in the same container and point every miner
+at it. Start the node with a persistent RPC token so the token survives
+restarts:
+
+```bash
+scruple node --network mainnet --data-dir /opt/scruple/data \
+  --rpc 0.0.0.0:18332 --rpc-token /etc/scruple/rpc-token \
+  --p2p 0.0.0.0:18333
+```
+
+Copy `/etc/scruple/rpc-token` to each miner (mode 0600) and run the solo miners
+with:
+
+```bash
+scruple mine --continuous --rpc http://192.168.1.20:18332 \
+  --cookie /etc/scruple/rpc-token \
+  --to xsl1...your-payout-address... --threads 8 --full-mem
+```
+
+All miners can share one node; it only supplies block templates and accepts
+submitted blocks. Give every agent a distinct `display_name` so the fleet is
+easy to read.
+
+---
+
 ## Solo mining
 
 The agent reads the same journal lines that `scruple mine --continuous` prints:
 
 ```
 [miner] height=... hashrate=... H/s total_hashes=... blocks_found=... best_diff=...
+```
+
+Run a solo miner against a node RPC:
+
+```bash
+scruple mine --continuous --rpc http://192.168.1.20:18332 \
+  --cookie /etc/scruple/rpc-token \
+  --to xsl1...your-payout-address... --threads 8 --full-mem
 ```
 
 Stock Scruple binaries report hashrate, total hashes and blocks but not

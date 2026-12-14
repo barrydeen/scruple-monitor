@@ -271,7 +271,7 @@
     const ctx = canvas.getContext("2d");
     ctx.scale(dpr, dpr);
     ctx.clearRect(0, 0, w, hgt);
-    const pad = { l: 58, r: 14, t: 16, b: 28 };
+    const pad = { l: 76, r: 14, t: 16, b: 28 };
     const cw = w - pad.l - pad.r;
     const ch = hgt - pad.t - pad.b;
     ctx.strokeStyle = "rgba(30,44,63,.9)";
