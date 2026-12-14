@@ -46,7 +46,10 @@ systemctl --user enable --now scruple-monitor-dashboard.service
 
 PORT="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['port'])" "${CONFIG}")"
 TOKEN="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1]))['agent_token'])" "${CONFIG}")"
-IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
+IP="$(hostname -I 2>/dev/null | awk '{print $1}' || true)"
+if [[ -z "${IP}" ]]; then
+  IP="$(ip -4 route get 1.1.1.1 2>/dev/null | awk '{for (i = 1; i <= NF; i++) if ($i == "src") print $(i + 1)}' || true)"
+fi
 echo
 echo "Dashboard: http://${IP:-127.0.0.1}:${PORT}/"
 echo "Agent token: ${TOKEN}"
