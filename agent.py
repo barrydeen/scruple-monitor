@@ -28,7 +28,7 @@ import urllib.request
 from pathlib import Path
 
 VERSION = "1.0.0"
-DEFAULT_CONFIG = Path("/etc/scruple-monitor/agent.json")
+DEFAULT_CONFIG = Path.home() / ".config" / "scruple-monitor" / "agent.json"
 STATE_PATH = Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local" / "state"))) / "scruple-monitor-agent" / "state.json"
 
 MINER_EXES = {"scruple", "scruple-gui"}
