@@ -249,10 +249,14 @@ def local_ip(dashboard_url: str) -> str:
             return ""
 
 
-def journal_lines(unit: str, count: int = 600) -> list[tuple[float, str]]:
+def journal_lines(unit: str, count: int = 600, user: bool = False) -> list[tuple[float, str]]:
+    cmd = ["journalctl"]
+    if user:
+        cmd.append("--user")
+    cmd += ["-u", unit, "-n", str(count), "-o", "short-unix", "--no-pager"]
     try:
         proc = subprocess.run(
-            ["journalctl", "-u", unit, "-n", str(count), "-o", "short-unix", "--no-pager"],
+            cmd,
             capture_output=True,
             text=True,
             timeout=10,
@@ -271,13 +275,14 @@ def journal_lines(unit: str, count: int = 600) -> list[tuple[float, str]]:
     return lines
 
 
-def journal_grep(unit: str, pattern: str, count: int = 5) -> list[tuple[float, str]]:
+def journal_grep(unit: str, pattern: str, count: int = 5, user: bool = False) -> list[tuple[float, str]]:
+    cmd = ["journalctl"]
+    if user:
+        cmd.append("--user")
+    cmd += ["-u", unit, "-g", pattern, "-n", str(count), "-o", "short-unix", "--no-pager"]
     try:
         proc = subprocess.run(
-            [
-                "journalctl", "-u", unit, "-g", pattern, "-n", str(count),
-                "-o", "short-unix", "--no-pager",
-            ],
+            cmd,
             capture_output=True,
             text=True,
             timeout=10,
@@ -514,12 +519,13 @@ def build_report(cfg: dict, state: dict) -> dict:
         "rss_mb": stats.get("rss_mb", 0.0),
     }
 
+    journal_user = bool(cfg.get("journal_user"))
     lines: list[tuple[float, str]] = []
     units = cfg.get("journal_units") or []
     if unit and unit not in units:
         units = [unit] + list(units)
     for u in units:
-        lines.extend(journal_lines(u))
+        lines.extend(journal_lines(u, user=journal_user))
     for lf in cfg.get("log_files") or []:
         lines.extend(file_lines(Path(os.path.expanduser(lf))))
     lines.sort(key=lambda item: item[0])
@@ -527,7 +533,7 @@ def build_report(cfg: dict, state: dict) -> dict:
     tel = parse_telemetry(lines, kind)
     if kind == "pool" and not tel.get("worker_id"):
         for u in units:
-            for _ts, msg in journal_grep(u, "worker_id=", 5):
+            for _ts, msg in journal_grep(u, "worker_id=", 5, user=journal_user):
                 m = POOL_WORKER.search(msg)
                 if m:
                     tel["worker_id"] = m.group(1)

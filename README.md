@@ -193,6 +193,7 @@ Agent (`~/.config/scruple-monitor/agent.json`):
 | `hostname`, `display_name` | Identity shown in the dashboard. |
 | `report_interval` | Seconds between reports (minimum 5). |
 | `journal_units` | Optional explicit systemd units to read. Empty means auto-detect. |
+| `journal_user` | Read the units from the agent user's journal (`journalctl --user`) instead of the system journal. Use this when the miner runs as a user service. |
 | `log_files` | Optional miner log files when not using journald. |
 | `stats_file` | Optional JSON stats file to prefer over journal parsing. |
 

@@ -5,6 +5,7 @@
   "display_name": "miner-pc-1",
   "report_interval": 10,
   "journal_units": [],
+  "journal_user": false,
   "log_files": [],
   "stats_file": ""
 }
