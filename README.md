@@ -38,6 +38,10 @@ service and no external Python dependency.
   blocks, and the live worker table.
 - Nodes panel: height, headers, peers, mempool, UTXO count and tip for each
   configured node.
+- Network and solo odds panel: estimated network hashrate and difficulty from
+  recent chain headers, your fleet's share of the network, expected time to a
+  block, expected blocks and reward per day, and the chance of finding a block
+  over 1 hour, 6 hours, 1 day, 3 days, 7 days and 30 days.
 - Event log: host online/offline transitions, status changes, new best
   difficulties and blocks found.
 - Health rules: missing heartbeat, missing miner process, stale journal, pool
@@ -265,6 +269,9 @@ Dashboard (`~/.config/scruple-monitor/config.json`):
 | `rejected_warn_pct` | Rejected-share percentage warning threshold. |
 | `retention_days` | History retention. |
 | `verify_tls` | Verify HTTPS certificates for pool/RPC polling. |
+| `block_time_secs` | Expected network block time, used for display only (default 300). |
+| `network_window_blocks` | Recent headers used to estimate network hashrate (default 144). |
+| `odds_windows_hours` | Time frames shown in the solo-odds table (default 1, 6, 24, 72, 168, 720). |
 
 Agent (`~/.config/scruple-monitor/agent.json`):
 
@@ -297,11 +304,20 @@ The dashboard polls the pool's `/api/v1/stats` and `/api/v1/miner/<address>`
 endpoints and joins the live worker list to hosts by worker ID (or by a unique
 worker name). It stores a short SQLite history and evaluates health rules.
 
+For network and solo-odds figures it reads recent chain headers from a
+configured node (`get_headers`) and estimates network hashrate as the summed
+per-block work divided by the header timestamp span. The chance of finding at
+least one block in a window `t` is `1 - exp(-fleet_hps * t / work_per_block)`,
+which assumes a steady fleet hashrate and the current difficulty. Solo mining
+is lumpy: the estimate is an average, not a schedule.
+
 ---
 
 ## API
 
-- `GET /api/state` — current fleet, pool, node and event state.
+- `GET /api/state` — current fleet, pool, node and event state, plus the
+  `network` block (network hashrate, difficulty, fleet share, expected time to a
+  block and solo odds) when a node is reachable.
 - `GET /api/history?hours=24` — aggregated and per-host hashrate history.
 - `GET /api/health` — liveness check.
 - `POST /api/agent/report` — agent ingest, requires `X-Monitor-Token`.

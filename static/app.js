@@ -41,6 +41,13 @@
     return (v / 1e8).toFixed(4) + " ℈";
   }
 
+  function xsl(v) {
+    v = Number(v) || 0;
+    if (!v) return "—";
+    if (v < 0.01) return v.toFixed(4) + " XSL";
+    return v.toFixed(2) + " XSL";
+  }
+
   function ago(ts) {
     if (!ts) return "—";
     const s = Math.max(0, Math.floor(Date.now() / 1000 - Number(ts)));
@@ -248,6 +255,77 @@
     }).join("");
   }
 
+  function pct(v) {
+    v = Number(v) || 0;
+    if (v >= 0.99995) return ">99.99%";
+    if (v < 0.00005) return "<0.01%";
+    const p = v * 100;
+    if (p >= 10) return p.toFixed(1) + "%";
+    if (p >= 1) return p.toFixed(2) + "%";
+    return p.toFixed(3) + "%";
+  }
+
+  function windowLabel(hours) {
+    const h = Number(hours) || 0;
+    if (h < 24) return h === 1 ? "1 hour" : h + " hours";
+    const d = h / 24;
+    return (Number.isInteger(d) ? d : d.toFixed(1)) + (d === 1 ? " day" : " days");
+  }
+
+  function sharePct(v) {
+    v = Number(v) || 0;
+    if (v < 0.01) return v.toFixed(4) + "%";
+    if (v < 1) return v.toFixed(3) + "%";
+    return v.toFixed(2) + "%";
+  }
+
+  function renderNetwork(net, best) {
+    const body = $("network-body");
+    $("net-source").textContent = net?.source_node ? "node " + net.source_node : "";
+    if (!net) {
+      body.innerHTML = '<div class="empty">Waiting for node data — network hashrate and odds need a reachable scruple node.</div>';
+      return;
+    }
+    const rows = (net.odds || []).map((o) => {
+      const expected = (Number(net.fleet_hashrate_hps) || 0) * (Number(o.hours) || 0) * 3600 / (Number(net.avg_work_per_block) || 1);
+      return `<tr>
+        <td>${esc(windowLabel(o.hours))}</td>
+        <td class="right mono">${pct(o.probability)}</td>
+        <td class="right mono">${expected.toFixed(2)}</td>
+      </tr>`;
+    }).join("");
+    const eta = net.expected_block_secs ? dur(net.expected_block_secs) : "—";
+    const reward = net.expected_reward_grains_per_day ? xsl(net.expected_reward_grains_per_day / 1e8) : "—";
+    const idle = (Number(net.fleet_hashrate_hps) || 0) <= 0;
+    body.innerHTML = `<div class="odds-grid">
+      <div class="node-card">
+        <h3>Network <span class="tag blue">${esc(net.block_time_secs ? "target " + dur(net.block_time_secs) + "/block" : "")}</span></h3>
+        <div class="kv">
+          <span class="k">Network hashrate</span><span class="v">${hps(net.network_hashrate_hps)}</span>
+          <span class="k">Network difficulty</span><span class="v" title="${fmtInt.format(Math.round(net.avg_work_per_block || 0))} hashes/block">${diff(net.avg_work_per_block)}</span>
+          <span class="k">Next block difficulty</span><span class="v" title="${fmtInt.format(Math.round(net.next_difficulty_work || 0))} hashes/block">${diff(net.next_difficulty_work)}</span>
+          <span class="k">Your fleet hashrate</span><span class="v">${hps(net.fleet_hashrate_hps)}</span>
+          <span class="k">Your share of network</span><span class="v">${sharePct(net.share_pct)}</span>
+          <span class="k">Expected time to a block</span><span class="v">${idle ? '<span class="dim">fleet idle</span>' : eta}</span>
+          <span class="k">Expected blocks / day</span><span class="v">${(Number(net.expected_blocks_per_day) || 0).toFixed(2)}</span>
+          <span class="k">Expected reward / day</span><span class="v">${idle ? '<span class="dim">—</span>' : reward}</span>
+          <span class="k">Observed block time</span><span class="v">${dur(net.observed_block_secs)}</span>
+          <span class="k">Estimate window</span><span class="v">${fmtInt.format(net.window_blocks || 0)} blocks · ${ago(net.sampled_at)}</span>
+          <span class="k">Best hash seen</span><span class="v" title="${fmtInt.format(Math.round(best || 0))}">${diff(best)}</span>
+          <span class="k">Closest hit vs target</span><span class="v">${net.avg_work_per_block ? ((Number(best) || 0) / Number(net.avg_work_per_block) * 100).toFixed(2) + "%" : '<span class="dim">—</span>'}</span>
+        </div>
+      </div>
+      <div class="node-card">
+        <h3>Chance of finding a block</h3>
+        <table>
+          <thead><tr><th>Time frame</th><th class="right">Chance</th><th class="right">Expected blocks</th></tr></thead>
+          <tbody>${rows || '<tr><td colspan="3" class="dim">no odds available</td></tr>'}</tbody>
+        </table>
+        <div class="hint" style="margin-top:10px">Odds assume a steady fleet hashrate and today's difficulty. Solo mining is lumpy — a block can arrive in minutes or take several times longer than the estimate.</div>
+      </div>
+    </div>`;
+  }
+
   function renderEvents(events) {
     const body = $("event-body");
     if (!events.length) {
@@ -352,6 +430,7 @@
     renderSummary(state.summary);
     renderAlerts(state.hosts);
     renderFleet(state.hosts);
+    renderNetwork(state.network, state.summary.best_difficulty);
     renderPool(state.pools);
     renderNodes(state.nodes);
     renderEvents(state.events);

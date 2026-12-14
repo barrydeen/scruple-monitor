@@ -15,6 +15,7 @@ from __future__ import annotations
 import argparse
 import base64
 import json
+import math
 import os
 import re
 import secrets
@@ -69,6 +70,9 @@ def load_config(path: Path) -> dict:
     cfg.setdefault("pool_targets", [])
     cfg.setdefault("nodes", [])
     cfg.setdefault("verify_tls", True)
+    cfg.setdefault("block_time_secs", 300)
+    cfg.setdefault("network_window_blocks", 144)
+    cfg.setdefault("odds_windows_hours", [1, 6, 24, 72, 168, 720])
     if not cfg["agent_token"]:
         cfg["agent_token"] = secrets.token_urlsafe(32)
     cfg["db_path"] = str(expand_path(cfg["db_path"], DEFAULT_DB_PATH))
@@ -417,6 +421,32 @@ def rpc_call(url: str, method: str, params: dict | None, token: str | None, veri
     return obj.get("result") or {}
 
 
+def parse_compact_bits(value) -> int | None:
+    """Parse a compact (nBits) target from an int or a '0x...' hex string."""
+    try:
+        bits = int(value, 16) if isinstance(value, str) else int(value)
+    except (TypeError, ValueError):
+        return None
+    return bits if bits > 0 else None
+
+
+def bits_to_target(bits: int) -> int:
+    """Decode Bitcoin-style compact target bits into a 256-bit target."""
+    exponent = bits >> 24
+    mantissa = bits & 0xFFFFFF
+    if exponent <= 3:
+        return mantissa >> (8 * (3 - exponent))
+    return mantissa << (8 * (exponent - 3))
+
+
+def work_from_bits(bits: int) -> int:
+    """Expected hashes to solve a block at `bits`: floor(2^256 / (target + 1))."""
+    target = bits_to_target(bits)
+    if target <= 0:
+        return 1
+    return ((1 << 256) - 1 - target) // (target + 1) + 1
+
+
 def read_cookie(value: str | None) -> str | None:
     if not value:
         return None
@@ -507,19 +537,70 @@ class Monitor:
             self.stop.wait(max(5, int(self.cfg["poll_interval"])))
 
     # -- node ---------------------------------------------------------------
+    def network_stats(self, url: str, token: str | None, info: dict) -> dict:
+        """Estimate network hashrate and difficulty from recent chain headers.
+
+        Network hashrate is the sum of per-block work divided by the timestamp
+        span of those blocks, which is the standard estimate used by pool
+        dashboards. The next-block target is reported separately so the UI can
+        show the difficulty miners are currently up against.
+        """
+        window = max(2, min(2000, int(self.cfg["network_window_blocks"])))
+        block_time = max(1, int(self.cfg["block_time_secs"]))
+        bits = parse_compact_bits(info.get("next_target_bits"))
+        out: dict = {
+            "sampled_at": int(time.time()),
+            "block_time_secs": block_time,
+            "next_difficulty_work": work_from_bits(bits) if bits else 0,
+            "network_hashrate_hps": 0.0,
+            "avg_work_per_block": 0.0,
+            "observed_block_secs": 0.0,
+            "window_blocks": 0,
+            "error": None,
+        }
+        try:
+            res = rpc_call(url, "get_headers", {"count": window}, token, self.cfg["verify_tls"])
+        except Exception as exc:  # noqa: BLE001
+            out["error"] = str(exc)
+            return out
+        headers = sorted(
+            (h for h in (res.get("headers") or []) if h.get("height") is not None),
+            key=lambda h: int(h.get("height") or 0),
+        )
+        works: list[int] = []
+        stamps: list[int] = []
+        for h in headers:
+            hb = parse_compact_bits(h.get("target_bits"))
+            ts = int(h.get("timestamp") or 0)
+            if not hb or ts <= 0:
+                continue
+            works.append(work_from_bits(hb))
+            stamps.append(ts)
+        if len(stamps) < 2 or stamps[-1] <= stamps[0]:
+            return out
+        span = stamps[-1] - stamps[0]
+        out["window_blocks"] = len(stamps)
+        out["avg_work_per_block"] = sum(works) / len(works)
+        out["observed_block_secs"] = span / (len(works) - 1)
+        out["network_hashrate_hps"] = sum(works) / span
+        return out
+
     def poll_node(self, node: dict) -> None:
         name = str(node.get("name") or node.get("rpc_url") or "node")
         url = str(node.get("rpc_url") or "")
         token = read_cookie(node.get("cookie"))
-        out = {"name": name, "rpc_url": url, "fetched_at": int(time.time()), "error": None, "info": {}}
+        out = {"name": name, "rpc_url": url, "fetched_at": int(time.time()), "error": None, "info": {}, "network": None}
         try:
             out["info"] = rpc_call(url, "info", {}, token, self.cfg["verify_tls"])
+            out["network"] = self.network_stats(url, token, out["info"])
         except Exception as exc:  # noqa: BLE001
             out["error"] = str(exc)
         with self.state_lock:
             self.node_state[name] = out
         try:
-            self.store.insert_node_sample(name, {"info": out["info"], "error": out["error"]})
+            self.store.insert_node_sample(
+                name, {"info": out["info"], "network": out["network"], "error": out["error"]}
+            )
         except Exception:
             pass
 
@@ -621,6 +702,63 @@ class Monitor:
                 if len(matches) == 1:
                     return {"target": target, "worker": matches[0], "account": miner_data.get("account") or {}}
         return None
+
+    def network_summary(self, fleet_hps: float, nodes: list[dict]) -> dict | None:
+        """Network hashrate, fleet share and solo-mining odds.
+
+        Odds are the chance of finding at least one block in a window:
+        1 - exp(-fleet_hps * t / work_per_block). This assumes a constant fleet
+        hashrate and the current network difficulty; it is an estimate, not a
+        promise, and variance is high for small fleets.
+        """
+        net = None
+        source = None
+        info: dict = {}
+        for n in nodes:
+            candidate = n.get("network") or {}
+            if candidate.get("network_hashrate_hps"):
+                net = candidate
+                source = n.get("name")
+                info = n.get("info") or {}
+                break
+        if not net:
+            return None
+        network_hps = float(net.get("network_hashrate_hps") or 0)
+        work = float(net.get("avg_work_per_block") or 0)
+        if network_hps <= 0 or work <= 0:
+            return None
+        share = fleet_hps / network_hps
+        expected_secs = (work / fleet_hps) if fleet_hps > 0 else None
+        blocks_per_day = (fleet_hps * 86400.0 / work) if fleet_hps > 0 else 0.0
+        reward = int(info.get("block_reward") or 0)
+        odds = []
+        for hours in self.cfg.get("odds_windows_hours") or []:
+            try:
+                h = float(hours)
+            except (TypeError, ValueError):
+                continue
+            if h <= 0:
+                continue
+            prob = 0.0
+            if fleet_hps > 0:
+                prob = 1.0 - math.exp(-(fleet_hps * h * 3600.0) / work)
+            odds.append({"hours": h, "probability": prob})
+        return {
+            "source_node": source,
+            "network_hashrate_hps": network_hps,
+            "next_difficulty_work": float(net.get("next_difficulty_work") or 0),
+            "avg_work_per_block": work,
+            "block_time_secs": int(net.get("block_time_secs") or self.cfg["block_time_secs"]),
+            "observed_block_secs": float(net.get("observed_block_secs") or 0),
+            "window_blocks": int(net.get("window_blocks") or 0),
+            "sampled_at": int(net.get("sampled_at") or 0),
+            "fleet_hashrate_hps": fleet_hps,
+            "share_pct": share * 100.0,
+            "expected_block_secs": expected_secs,
+            "expected_blocks_per_day": blocks_per_day,
+            "expected_reward_grains_per_day": blocks_per_day * reward if reward else None,
+            "odds": odds,
+        }
 
     def build_state(self) -> dict:
         now = int(time.time())
@@ -795,8 +933,10 @@ class Monitor:
                     "fetched_at": n.get("fetched_at"),
                     "error": n.get("error"),
                     "info": n.get("info") or {},
+                    "network": n.get("network"),
                 }
             )
+        network_out = self.network_summary(fleet_hps, nodes)
         return {
             "version": VERSION,
             "now": now,
@@ -813,6 +953,7 @@ class Monitor:
             "hosts": out_hosts,
             "pools": pool_out,
             "nodes": node_out,
+            "network": network_out,
             "events": self.store.events(100),
             "thresholds": {
                 "offline_after_secs": self.cfg["offline_after_secs"],

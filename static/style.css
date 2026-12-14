@@ -173,6 +173,13 @@ main {
 }
 @media (max-width: 1100px) { .two-col { grid-template-columns: 1fr; } }
 
+.odds-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 18px;
+}
+@media (max-width: 1100px) { .odds-grid { grid-template-columns: 1fr; } }
+
 table {
   width: 100%;
   border-collapse: collapse;

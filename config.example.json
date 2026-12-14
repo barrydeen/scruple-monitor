@@ -11,6 +11,9 @@
   "rejected_warn_pct": 2.0,
   "retention_days": 30,
   "verify_tls": true,
+  "block_time_secs": 300,
+  "network_window_blocks": 144,
+  "odds_windows_hours": [1, 6, 24, 72, 168, 720],
   "pool_targets": [
     {
       "label": "my pool account",
